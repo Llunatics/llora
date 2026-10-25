@@ -634,6 +634,7 @@ let bgYtLoadToken = 0, bgYtPulseTimer = null, bgYtLastTry = 0, bgYtUserGestured 
 let bgYtShieldWired = false;
 let bgYtRevealTimer = null, bgYtRevealedOnce = false; // settle-window reveal (see handleBgYtState)
 let bgYtLastSubAt = 0, bgYtLastSoundCmd = null;       // handshake throttle / sound-command dedupe
+let bgYtVeilTimer = null, bgYtVeilMaxMs = 10000;       // switch veil + safety timeout
 
 const NEUTRAL_TINT = 'rgba(255,255,255,0.12)';
 const isTrustedVideo = (url) => typeof url === 'string' && url.startsWith(CDN_BASE);
@@ -768,6 +769,9 @@ function wireVideoCommon(v) {
    YouTube reports PLAYING and holds it through a settle window (its wake UI
    — title bar + center pause button — needs ~2s to fade; revealing instantly
    showed exactly that). The 1.2x overscan crops the title bar out entirely.
+   On a video SWITCH, a fade-through-black veil covers the whole handoff
+   (old embed dying, new embed loading, buffering, wake UI), so the switch
+   reads as one intentional dissolve; a safety timer always lifts it.
    Buffering/paused/cued states drop straight back to the photo. If autoplay
    is refused, the photo simply stays — clean — and the first tap/keypress
    retries playback. */
@@ -811,6 +815,15 @@ function setYouTubePoster(ytId, token) {
   probe.src = `https://i.ytimg.com/vi/${ytId}/maxresdefault.jpg`;
 }
 
+/* Switch veil helpers. The veil is a plain near-black fade over the whole
+   background layer: it masks the entire handoff, so no YouTube chrome
+   can flash mid-switch no matter which sub-state the player is in. */
+function bgYtVeilIn() { const v = $('#bgVeil'); if (v) v.classList.add('on'); }
+function bgYtVeilOut() {
+  if (bgYtVeilTimer) { clearTimeout(bgYtVeilTimer); bgYtVeilTimer = null; }
+  const v = $('#bgVeil'); if (v) v.classList.remove('on');
+}
+
 function bgYtTryPlay() {
   if (!bgYtActive || bgYtState === 1 || bgYtState === 3) return; // playing / buffering: leave it alone
   bgYtLastTry = Date.now();
@@ -838,6 +851,7 @@ function handleBgYtState(state) {
       bgYtEl.classList.add('on');
       bgYtRevealedOnce = true;
       applyBgSound(); // apply requested sound now that playback is real
+      bgYtVeilOut(); // settled: lift the switch veil over the new video (slow dissolve)
     }, bgYtRevealedOnce ? 1000 : 2500);
     return;
   }
@@ -851,6 +865,7 @@ function handleBgYtError() {
   if (!bgYtActive) return;
   bgYtState = -1;
   if (bgYtEl) bgYtEl.classList.remove('on');
+  bgYtVeilOut(); // never trap the user behind the veil on an unplayable video
   setBgPhoto(''); // unplayable video: don't leave a misleading preview up
   if (!bgErrorToasted) {
     bgErrorToasted = true;
@@ -935,7 +950,19 @@ function showYouTubeBg(ytId) {
     bgYtState = -1; bgYtReady = false; bgYtAcceptState = false; bgYtLastTry = 0;
     if (bgYtRevealTimer) { clearTimeout(bgYtRevealTimer); bgYtRevealTimer = null; }
     bgYtRevealedOnce = false; bgYtLastSoundCmd = null;
+    /* Veil the switch — but only if something is actually on screen to
+       hand off from. On first boot there is no outgoing frame, so the
+       poster just appears (no pointless black flash). The safety timer
+       guarantees the veil lifts even if the new video never plays. */
+    const hadVisible = bgYtEl.classList.contains('on')
+      || (bgFront && bgFront.classList.contains('on'))
+      || (bgBack && bgBack.classList.contains('on'));
     bgYtEl.classList.remove('on');
+    if (hadVisible) {
+      bgYtVeilIn();
+      if (bgYtVeilTimer) clearTimeout(bgYtVeilTimer);
+      bgYtVeilTimer = setTimeout(() => { bgYtVeilTimer = null; bgYtVeilOut(); }, bgYtVeilMaxMs);
+    }
     setYouTubePoster(ytId, token); // photo shield up BEFORE the embed starts loading
     bgYtEl.src = bgYtEmbedUrl(ytId);
   } else {
@@ -955,6 +982,7 @@ function hideYouTubeBg() {
   bgYtVideoId = null; bgYtState = -1; bgYtReady = false; bgYtAcceptState = false;
   if (bgYtRevealTimer) { clearTimeout(bgYtRevealTimer); bgYtRevealTimer = null; }
   bgYtRevealedOnce = false; bgYtLastSoundCmd = null;
+  bgYtVeilOut(); // leaving mid-switch: dissolve out, don't trap the veil on
   stopBgYtPulse();
   if (!bgYtEl) return;
   bgYtPost('stopVideo');

@@ -424,6 +424,32 @@ with sync_playwright() as p:
     pg.wait_for_timeout(1300)  # resume settle window
     check("postMessage PLAYING reveals the iframe",
           pg.eval_on_selector("#bgYt", "el => el.classList.contains('on')"))
+
+    # --- switch veil: a YT -> YT switch dissolves through near-black ---
+    check("bgVeil element exists",
+          pg.eval_on_selector("#bgVeil", "el => !!el"))
+    pg.evaluate("S.bgCustom='https://www.youtube.com/watch?v=kzCCC333333'; S.bgId='custom'; save(); switchBackground();")
+    pg.wait_for_timeout(300)
+    check("switching YT video raises the veil",
+          pg.eval_on_selector("#bgVeil", "el => el.classList.contains('on')"))
+    pg.evaluate("handleBgYtState(1)")  # new video plays: first-play settle (2.5s)
+    pg.wait_for_timeout(2900)
+    check("settled reveal lowers the veil",
+          not pg.eval_on_selector("#bgVeil", "el => el.classList.contains('on')")
+          and pg.eval_on_selector("#bgYt", "el => el.classList.contains('on')"))
+    # safety timeout: a video that never plays must not trap the veil
+    pg.evaluate("""() => {
+      bgYtVeilMaxMs = 500;
+      S.bgCustom = 'https://www.youtube.com/watch?v=kzDDD444444'; S.bgId = 'custom'; save(); switchBackground();
+    }""")
+    pg.wait_for_timeout(300)
+    check("safety switch raises the veil again",
+          pg.eval_on_selector("#bgVeil", "el => el.classList.contains('on')"))
+    pg.wait_for_timeout(900)
+    check("veil safety timeout lifts without playback",
+          not pg.eval_on_selector("#bgVeil", "el => el.classList.contains('on')"))
+    pg.evaluate("bgYtVeilMaxMs = 10000")
+
     pg.evaluate("S.bgCustom=''; S.bgId='hujan-kaca'; save(); switchBackground();")
     pg.wait_for_timeout(1000)
     check("leaving yt bg hides iframe", not pg.eval_on_selector("#bgYt", "el => el.classList.contains('on')"))

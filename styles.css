@@ -160,6 +160,19 @@ body {
    poster -> video handoff doesn't jump */
 .bg-photo.yt-zoom { transform: scale(1.2); }
 .bg-yt.on { opacity: 1; visibility: visible; }
+/* Switch veil: a cinematic fade-through-black that masks the whole
+   YouTube handoff — old embed dying, new embed loading, buffering,
+   wake UI — so a switch reads as one intentional dissolve instead of
+   a glitch flash. It lives inside the bg layer, so the clock and panels
+   stay visible above it. Quick in (.45s), slow luxurious out (.9s). */
+#bgVeil {
+  position: absolute; inset: 0;
+  background: #0b0e14;
+  opacity: 0;
+  transition: opacity .9s ease;
+  pointer-events: none;
+}
+#bgVeil.on { opacity: 1; transition-duration: .45s; }
 .bg-vignette {
   position: absolute; inset: 0;
   background: radial-gradient(ellipse at center, transparent 45%, rgba(0, 0, 0, 0.38) 100%);
