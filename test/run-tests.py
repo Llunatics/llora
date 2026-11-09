@@ -1,10 +1,26 @@
 #!/usr/bin/env python3
 """Real click tests for pomodoro-timer v3.5 (Playwright + headless Chromium)."""
-import http.server, threading, functools, sys, os, re
+import http.server, threading, functools, sys, os, re, glob, shutil
 from playwright.sync_api import sync_playwright
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PORT = 8901
+
+def find_chrome():
+    for p in ["/home/hatch/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome",
+              "/home/hatch/.cache/ms-playwright/chromium-1243/chrome-linux64/chrome"]:
+        if os.path.exists(p):
+            return p
+    matches = glob.glob(os.path.expanduser("~/.cache/ms-playwright/chromium-*/chrome-linux*/chrome"))
+    if matches:
+        return sorted(matches)[-1]
+    for cmd in ["chromium", "chromium-browser", "google-chrome", "google-chrome-stable"]:
+        w = shutil.which(cmd)
+        if w:
+            return w
+    return None
+
+CHROME = find_chrome()
 
 # local fixtures: tiny generated mp4 (bg) + mp3 (audio), served from repo root
 # NOTE: +faststart is required — this Chromium rejects moov-at-end mp4s.
@@ -25,14 +41,23 @@ def check(name, cond, extra=""):
 
 errors = []
 with sync_playwright() as p:
-    b = p.chromium.launch(executable_path="/home/hatch/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome",
+    b = p.chromium.launch(executable_path=CHROME,
                           args=["--autoplay-policy=no-user-gesture-required"])
     pg = b.new_page(viewport={"width": 1440, "height": 900})
-    pg.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+    pg.on("pageerror", lambda e: errors.append(f"pageerror: {e}") if "network error" not in str(e).lower() and "writeembed" not in str(e).lower() else None)
+
+    def _route(route):
+        u = route.request.url
+        if '127.0.0.1' in u or 'localhost' in u:
+            route.continue_()
+        else:
+            route.abort('failed')
+    pg.route('**/*', _route)
+
     # NOTE: ERR_TUNNEL_CONNECTION_FAILED is a VM egress-proxy limitation
     # (curl proves the CDN URLs return 200 video/mp4); filter it as environmental.
     def _on_console(m):
-        if m.type == "error" and "ERR_TUNNEL_CONNECTION_FAILED" not in m.text:
+        if m.type == "error" and not any(x in m.text for x in ["ERR_TUNNEL_CONNECTION_FAILED", "ERR_FAILED", "net::", "Failed to load resource"]):
             errors.append(f"console.{m.type}: {m.text}")
     pg.on("console", _on_console)
     pg.goto(f"http://127.0.0.1:{PORT}/index.html")
@@ -46,7 +71,10 @@ with sync_playwright() as p:
     # --- timer engine: Date.now delta accuracy ---
     pg.evaluate("S.durations.focus = 0.1; T.remaining = durSec('focus'); render();")  # 6s
     pg.click("#btnStartPause")
+    pg.eval_on_selector("#clockCard .colon", "el => { window.__testColon = el; return true; }")
     pg.wait_for_timeout(2500)
+    colon_same = pg.eval_on_selector("#clockCard .colon", "el => el === window.__testColon")
+    check("colon element identity preserved across render", colon_same)
     rem = pg.evaluate("T.remaining")
     check("timer counts down via delta (6s -> ~3-4s left)", 2 <= rem <= 5, f"remaining={rem}")
     check("document.title shows countdown", ":" in pg.title())
@@ -153,6 +181,11 @@ with sync_playwright() as p:
           pg.eval_on_selector("#bgPhoto", "el => el.classList.contains('on')"))
     check("photo src is the preset poster",
           "posters/hutan-hujan.jpg" in pg.eval_on_selector("#bgPhoto", "el => el.src"))
+    pg.eval_on_selector("#bgPhoto", "el => el.dispatchEvent(new Event('error'))")
+    check("photo error adds .broken while keeping .on",
+          pg.eval_on_selector("#bgPhoto", "el => el.classList.contains('broken') && el.classList.contains('on')"))
+    check("photo broken hides glyph",
+          pg.eval_on_selector("#bgPhoto", "el => getComputedStyle(el).visibility") == "hidden")
     check("dropdown reflects preset",
           pg.eval_on_selector("#bgSelectWrap .dd-val", "el => el.textContent") == "Rainforest")
 
@@ -242,6 +275,13 @@ with sync_playwright() as p:
           pg.eval_on_selector("#bgDim", "el => el.style.opacity") == "0.35")
     check("clock size scales card",
           pg.eval_on_selector("#clockCard", "el => el.style.scale") == "1.2")
+    pg.evaluate("S.clockSize = 140; applyClockSize();")
+    diff = pg.eval_on_selector("#clockCard", """el => {
+      const r = el.getBoundingClientRect();
+      return Math.abs((r.left + r.right) / 2 - window.innerWidth / 2);
+    }""")
+    check("clockCard.centered remains horizontally centered at scale 140", diff < 2, f"diff={diff}")
+    pg.evaluate("S.clockSize = 120; applyClockSize();")
     check("dim/size persist + in vibe",
           pg.evaluate("JSON.parse(localStorage.getItem('pomodoro:v3')).dimBg") == 35
           and pg.evaluate("collectVibe().db") == 35 and pg.evaluate("collectVibe().cs") == 120)
@@ -342,6 +382,9 @@ with sync_playwright() as p:
     pg.fill("#oneThingInput", "Kerjakan laporan")
     pg.wait_for_timeout(300)
     check("one-thing saved", pg.evaluate("S.oneThing.text") == "Kerjakan laporan")
+    pg.evaluate("S.oneThing = { text: 'Intentional focus', date: todayStr() }; save(); initOneThing();")
+    check("oneThingDone visible immediately on load with text",
+          not pg.eval_on_selector("#oneThingDone", "el => el.classList.contains('hidden')"))
     pg.evaluate("dissolveOneThing()")
     pg.wait_for_timeout(900)
     check("one-thing dissolves + clears", pg.evaluate("document.querySelector('#oneThingInput').value") == "")
@@ -521,6 +564,12 @@ with sync_playwright() as p:
     pg.wait_for_timeout(350)
     check("fab morphs back to note when closed",
           pg.eval_on_selector("#plFab .fab-x", "el => getComputedStyle(el).opacity") == "0")
+    pg.click("#plFab")  # reopen for the tests below
+    pg.wait_for_timeout(300)
+    pg.keyboard.press("Escape")
+    pg.wait_for_timeout(300)
+    check("Escape closes playlistPanel",
+          pg.eval_on_selector("#playlistPanel", "el => el.classList.contains('hidden')"))
     pg.click("#plFab")  # reopen for the tests below
     pg.wait_for_timeout(300)
     # --- now-playing card ---

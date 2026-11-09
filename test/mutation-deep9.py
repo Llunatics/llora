@@ -6,7 +6,7 @@ parsing engine values its loose range checks let mutants survive:
 parseMedia types, modeAfterFocus long-vs-short, durSec clamps, tick
 rounding, start()/pause() guards, skip-focus banking, mmssPlain padding.
 """
-import http.server, threading, functools, sys, os
+import http.server, threading, functools, sys, os, glob, shutil
 from playwright.sync_api import sync_playwright
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -15,7 +15,21 @@ Handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=ROOT
 srv = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 
-CHROME = "/home/hatch/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome"
+def find_chrome():
+    for p in ["/home/hatch/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome",
+              "/home/hatch/.cache/ms-playwright/chromium-1243/chrome-linux64/chrome"]:
+        if os.path.exists(p):
+            return p
+    matches = glob.glob(os.path.expanduser("~/.cache/ms-playwright/chromium-*/chrome-linux*/chrome"))
+    if matches:
+        return sorted(matches)[-1]
+    for cmd in ["chromium", "chromium-browser", "google-chrome", "google-chrome-stable"]:
+        w = shutil.which(cmd)
+        if w:
+            return w
+    return None
+
+CHROME = find_chrome()
 
 passed, failed = 0, 0
 def check(name, cond, extra=""):

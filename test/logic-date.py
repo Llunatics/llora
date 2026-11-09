@@ -11,16 +11,30 @@ Method: freeze the clock at 2026-10-19T18:30:00Z (= 2026-10-20 01:30 WIB) via
 an init-script Date mock, run the page in the Asia/Jakarta timezone, and
 assert the app sees 2026-10-20 while toISOString() still says 2026-10-19.
 """
-import http.server, threading, functools, sys
+import http.server, threading, functools, sys, os, glob, shutil
 from playwright.sync_api import sync_playwright
 
-ROOT = "/home/hatch/workspace/repos/llora"
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PORT = 8904
 Handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=ROOT)
 srv = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 
-CHROME = "/home/hatch/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome"
+def find_chrome():
+    for p in ["/home/hatch/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome",
+              "/home/hatch/.cache/ms-playwright/chromium-1243/chrome-linux64/chrome"]:
+        if os.path.exists(p):
+            return p
+    matches = glob.glob(os.path.expanduser("~/.cache/ms-playwright/chromium-*/chrome-linux*/chrome"))
+    if matches:
+        return sorted(matches)[-1]
+    for cmd in ["chromium", "chromium-browser", "google-chrome", "google-chrome-stable"]:
+        w = shutil.which(cmd)
+        if w:
+            return w
+    return None
+
+CHROME = find_chrome()
 
 # 2026-10-19T18:30:00Z == 2026-10-20 01:30 WIB. Note: the string must be an
 # immediately-invoked script (a bare arrow function would never run).

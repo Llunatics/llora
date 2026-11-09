@@ -26,7 +26,7 @@ const BG_PRESETS = [
 const BG_IDS = BG_PRESETS.map(p => p.id);
 
 /* 12 clock styles — Google Fonts, lazy-loaded with digit subsetting (~2KB each) */
-const GF = (fam, spec) => `https://fonts.googleapis.com/css2?family=${fam}:${spec}&text=0123456789%3A&display=swap`;
+const GF = (fam, spec) => `https://fonts.googleapis.com/css2?family=${fam}:${spec}&text=0123456789%3A%2B&display=swap`;
 const CLOCK_STYLES = [
   { id: 'air',     name: 'Air Thin',    font: GF('Plus+Jakarta+Sans', 'wght@200') },
   { id: 'vogue',   name: 'Classic Editorial', font: GF('Cormorant+Garamond', 'ital,wght@1,300') },
@@ -353,6 +353,7 @@ function applyClockMode() {
   $$('[data-date]').forEach(el => el.classList.toggle('hidden', !on));
   document.querySelectorAll('.mt-opt').forEach(b =>
     b.setAttribute('aria-selected', String((b.dataset.mt === 'clock') === on)));
+  if (S.clockPos) applyClockPos();
 }
 function setClockMode(on) {
   S.clockMode = !!on;
@@ -369,34 +370,69 @@ function render() {
   const hh = String(now.getHours()).padStart(2, '0');
   const mi = String(now.getMinutes()).padStart(2, '0');
   const ss = String(now.getSeconds()).padStart(2, '0');
-  const wallHTML = S.clockSeconds
-    ? `<span class="mm">${hh}</span><span class="colon">:</span><span class="ss">${mi}</span><span class="colon">:</span><span class="ss">${ss}</span>`
-    : `<span class="mm">${hh}</span><span class="colon">:</span><span class="ss">${mi}</span>`;
-  const timeHTML = S.clockMode ? wallHTML
-    : T.mode === 'overtime' ? mmssPlus(T.overtimeSec || 0) : mmss(T.remaining);
 
-  $$('[data-time]').forEach(el => { el.innerHTML = timeHTML; });
+  const isThreePart = S.clockMode && S.clockSeconds;
+  let part1 = '', part2 = '', part3 = '';
+  if (isThreePart) {
+    part1 = hh; part2 = mi; part3 = ss;
+  } else if (S.clockMode) {
+    part1 = hh; part2 = mi;
+  } else if (T.mode === 'overtime') {
+    const sec = T.overtimeSec || 0;
+    part1 = '+' + String(Math.floor(sec / 60)).padStart(2, '0');
+    part2 = String(sec % 60).padStart(2, '0');
+  } else {
+    const sec = T.remaining;
+    part1 = String(Math.floor(sec / 60)).padStart(2, '0');
+    part2 = String(sec % 60).padStart(2, '0');
+  }
+
+  $$('[data-time]').forEach(el => {
+    if (isThreePart) {
+      if (el.children.length !== 5) {
+        el.innerHTML = '<span class="mm"></span><span class="colon">:</span><span class="ss"></span><span class="colon">:</span><span class="ss"></span>';
+      }
+      if (el.children[0].textContent !== part1) el.children[0].textContent = part1;
+      if (el.children[2].textContent !== part2) el.children[2].textContent = part2;
+      if (el.children[4].textContent !== part3) el.children[4].textContent = part3;
+    } else {
+      if (el.children.length !== 3) {
+        el.innerHTML = '<span class="mm"></span><span class="colon">:</span><span class="ss"></span>';
+      }
+      if (el.children[0].textContent !== part1) el.children[0].textContent = part1;
+      if (el.children[2].textContent !== part2) el.children[2].textContent = part2;
+    }
+  });
+
+  const setIfDiff = (el, text) => { if (el && el.textContent !== text) el.textContent = text; };
   if (S.clockMode) {
     const dstr = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-    $$('[data-date]').forEach(el => { el.textContent = dstr; });
+    $$('[data-date]').forEach(el => setIfDiff(el, dstr));
   }
-  $$('[data-mode-label]').forEach(el => { el.textContent = label; });
-  $$('[data-cycle]').forEach(el => { el.textContent = `Session ${cycleNum}/${S.cycle}`; });
-  $$('[data-next]').forEach(el => {
-    // during focus the NEXT break depends on the session about to finish
-    // (completedFocus+1); after focus ends completedFocus is already bumped
-    const nextBreak = ((T.completedFocus + (T.mode === 'focus' ? 1 : 0)) % S.cycle === 0) ? 'long' : 'short';
-    el.textContent = 'next: ' + (T.mode === 'focus' || T.mode === 'breathe' || T.mode === 'overtime'
-      ? MODE_LABEL[nextBreak].toLowerCase() : 'focus');
-  });
-  $$('[data-progress]').forEach(el => { el.style.width = `${(p * 100).toFixed(1)}%`; });
+  $$('[data-mode-label]').forEach(el => setIfDiff(el, label));
+  const cycleStr = `Session ${cycleNum}/${S.cycle}`;
+  $$('[data-cycle]').forEach(el => setIfDiff(el, cycleStr));
+  const nextBreak = ((T.completedFocus + (T.mode === 'focus' ? 1 : 0)) % S.cycle === 0) ? 'long' : 'short';
+  const nextStr = 'next: ' + (T.mode === 'focus' || T.mode === 'breathe' || T.mode === 'overtime'
+    ? MODE_LABEL[nextBreak].toLowerCase() : 'focus');
+  $$('[data-next]').forEach(el => setIfDiff(el, nextStr));
 
+  const progStr = `${(p * 100).toFixed(1)}%`;
+  $$('[data-progress]').forEach(el => { if (el.style.width !== progStr) el.style.width = progStr; });
+
+  const doneCount = T.completedFocus % S.cycle;
   $$('[data-dots]').forEach(box => {
-    box.innerHTML = '';
-    for (let i = 0; i < S.cycle; i++) {
-      const d = document.createElement('i');
-      if (i < T.completedFocus % S.cycle) d.className = 'done';
-      box.appendChild(d);
+    if (box.children.length !== S.cycle) {
+      box.innerHTML = '';
+      for (let i = 0; i < S.cycle; i++) {
+        const d = document.createElement('i');
+        if (i < doneCount) d.className = 'done';
+        box.appendChild(d);
+      }
+    } else {
+      for (let i = 0; i < box.children.length; i++) {
+        box.children[i].classList.toggle('done', i < doneCount);
+      }
     }
   });
 
@@ -409,10 +445,11 @@ function render() {
   const titleTime = S.clockMode ? `${hh}:${mi}`
     : T.mode === 'overtime' ? `+${mmssPlain(T.overtimeSec || 0)}`
     : mmssPlain(T.remaining);
-  document.title = S.clockMode ? `${titleTime} · Llora`
+  const newTitle = S.clockMode ? `${titleTime} · Llora`
     : (playing || T.remaining < durSec(T.mode) || T.mode === 'overtime')
     ? `${titleTime} · Llora`
     : 'Llora — Focus Timer';
+  if (document.title !== newTitle) document.title = newTitle;
   updateNp();
 }
 
@@ -508,20 +545,21 @@ function releaseWake() {
 function initDrag() {
   const card = $('#clockCard');
   let dragging = false, suppressClick = false, startX = 0, startY = 0, baseX = 0, baseY = 0;
+  let cardW = 0, cardH = 0, vw = 0, vh = 0, padX = 0, padY = 0, minX = 8, maxX = 8, minY = 8, maxY = 8;
 
   const toAbsolute = () => {
     if (card.classList.contains('centered')) {
       const r = card.getBoundingClientRect();
       card.classList.remove('centered');
-      card.style.left = `${r.left}px`;
-      card.style.top = `${r.top}px`;
-      card.style.transform = 'none';
+      card.style.left = `${r.left + (r.width - card.offsetWidth) / 2}px`;
+      card.style.top = `${r.top + (r.height - card.offsetHeight) / 2}px`;
+      card.style.transform = '';
     }
   };
 
   const clampPos = (x, y) => ({
-    x: Math.min(Math.max(8, x), window.innerWidth - card.offsetWidth - 8),
-    y: Math.min(Math.max(8, y), window.innerHeight - card.offsetHeight - 8),
+    x: maxX >= minX ? Math.min(Math.max(minX, x), maxX) : minX,
+    y: maxY >= minY ? Math.min(Math.max(minY, y), maxY) : minY,
   });
 
   card.addEventListener('pointerdown', (e) => {
@@ -532,6 +570,17 @@ function initDrag() {
     startX = e.clientX; startY = e.clientY;
     baseX = parseFloat(card.style.left) || 0;
     baseY = parseFloat(card.style.top) || 0;
+    cardW = card.offsetWidth;
+    cardH = card.offsetHeight;
+    vw = window.innerWidth;
+    vh = window.innerHeight;
+    const scale = (S.clockSize || 100) / 100;
+    padX = cardW * (scale - 1) / 2;
+    padY = cardH * (scale - 1) / 2;
+    minX = 8 + padX;
+    maxX = vw - cardW - padX - 8;
+    minY = 8 + padY;
+    maxY = vh - cardH - padY - 8;
     card.classList.add('dragging');
     try { card.setPointerCapture(e.pointerId); } catch {}
     e.preventDefault();
@@ -571,15 +620,22 @@ function initDrag() {
 
 function applyClockPos() {
   const card = $('#clockCard');
-  if (!S.clockPos) return;
+  if (!S.clockPos || !card) return;
   card.classList.remove('centered');
-  const x = Math.min(Math.max(8, S.clockPos.fx * window.innerWidth - card.offsetWidth / 2),
-    window.innerWidth - card.offsetWidth - 8);
-  const y = Math.min(Math.max(8, S.clockPos.fy * window.innerHeight - card.offsetHeight / 2),
-    window.innerHeight - card.offsetHeight - 8);
+  const scale = (S.clockSize || 100) / 100;
+  const padX = card.offsetWidth * (scale - 1) / 2;
+  const padY = card.offsetHeight * (scale - 1) / 2;
+  const minX = 8 + padX;
+  const maxX = window.innerWidth - card.offsetWidth - padX - 8;
+  const minY = 8 + padY;
+  const maxY = window.innerHeight - card.offsetHeight - padY - 8;
+  const targetX = S.clockPos.fx * window.innerWidth - card.offsetWidth / 2;
+  const targetY = S.clockPos.fy * window.innerHeight - card.offsetHeight / 2;
+  const x = maxX >= minX ? Math.min(Math.max(minX, targetX), maxX) : minX;
+  const y = maxY >= minY ? Math.min(Math.max(minY, targetY), maxY) : minY;
   card.style.left = `${x}px`;
   card.style.top = `${y}px`;
-  card.style.transform = 'none';
+  card.style.transform = '';
 }
 
 function resetClockPos() {
@@ -614,6 +670,7 @@ function setClockStyle(style) {
   ensureFont(style);
   $('#clockCard').dataset.clockStyle = style;
   syncClockSelect();
+  if (S.clockPos) applyClockPos();
 }
 function cycleClockStyle(dir = 1) {
   const i = CLOCK_IDS.indexOf(S.clockStyle);
@@ -649,13 +706,27 @@ function bgCustomYtId() {
 
 /* instant photo fallback: shown behind a preset's video while it loads
    (or if it fails). Custom backgrounds have no photo -> gradient stays. */
+let bgPhotoWired = false;
+function wireBgPhoto() {
+  if (bgPhotoWired) return;
+  const img = $('#bgPhoto');
+  if (!img) return;
+  bgPhotoWired = true;
+  img.addEventListener('load', () => img.classList.remove('broken'));
+  img.addEventListener('error', () => img.classList.add('broken'));
+}
 function setBgPhoto(url) {
   const img = $('#bgPhoto');
   if (!img) return;
+  wireBgPhoto();
+  img.classList.remove('broken');
   // YouTube preview photos get the same 1.2x overscan framing as the video
   img.classList.toggle('yt-zoom', typeof url === 'string' && url.includes('i.ytimg.com'));
   if (!url) { img.classList.remove('on'); img.removeAttribute('src'); return; }
-  if (img.getAttribute('src') !== url) img.src = url;
+  if (img.getAttribute('src') !== url) {
+    img.classList.remove('broken');
+    img.src = url;
+  }
   img.classList.add('on');
 }
 function presetPoster() {
@@ -687,6 +758,7 @@ function applyClockSize() {
   const card = $('#clockCard');
   if (!card) return;
   card.style.scale = String(Math.min(140, Math.max(70, S.clockSize || 100)) / 100);
+  if (S.clockPos) applyClockPos();
 }
 
 /* collapsible settings groups; open state persists in S.acc */
@@ -1135,7 +1207,23 @@ function closeAllDropdowns() {
   return any;
 }
 
+let dropdownListenersRegistered = false;
+function ensureDropdownGlobalListeners() {
+  if (dropdownListenersRegistered) return;
+  dropdownListenersRegistered = true;
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.dd-list, .dd-btn')) closeAllDropdowns();
+  });
+  window.addEventListener('resize', closeAllDropdowns);
+  window.addEventListener('scroll', (e) => {
+    // scrolling the option list itself must NOT close it (capture phase sees it too)
+    if (e.target && e.target.closest && e.target.closest('.dd-list')) return;
+    closeAllDropdowns();
+  }, true);
+}
+
 function buildDropdown(wrapSel, items, current, onPick) {
+  ensureDropdownGlobalListeners();
   const wrap = $(wrapSel);
   wrap.innerHTML = '';
   wrap.className = 'dd';
@@ -1164,9 +1252,25 @@ function buildDropdown(wrapSel, items, current, onPick) {
   items.forEach(it => {
     const li = document.createElement('li');
     li.setAttribute('role', 'option');
+    li.tabIndex = -1;
     li.dataset.value = it.value;
     li.textContent = it.label;
     li.addEventListener('click', () => { closeAllDropdowns(); onPick(it.value); });
+    li.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        const next = li.nextElementSibling || list.firstElementChild;
+        if (next) next.focus();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        const prev = li.previousElementSibling || list.lastElementChild;
+        if (prev) prev.focus();
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        li.click();
+        btn.focus();
+      }
+    });
     list.appendChild(li);
   });
   document.body.appendChild(list); // portal out of the scrolling panel
@@ -1187,13 +1291,14 @@ function buildDropdown(wrapSel, items, current, onPick) {
     if (btn.getAttribute('aria-expanded') === 'true') closeAllDropdowns();
     else open();
   });
-  document.addEventListener('click', (e) => { if (!list.contains(e.target)) closeAllDropdowns(); });
-  window.addEventListener('resize', closeAllDropdowns);
-  window.addEventListener('scroll', (e) => {
-    // scrolling the option list itself must NOT close it (capture phase sees it too)
-    if (e.target && e.target.closest && e.target.closest('.dd-list')) return;
-    closeAllDropdowns();
-  }, true);
+  btn.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (btn.getAttribute('aria-expanded') !== 'true') open();
+      const target = list.querySelector('li.sel') || list.firstElementChild;
+      if (target) target.focus();
+    }
+  });
   wrap.appendChild(btn);
   paint();
   return { paint };
@@ -1286,7 +1391,12 @@ function toggleHeningForce() {
 }
 function initShortcuts() {
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { if (closeAllDropdowns()) return; if (settingsToggle) settingsToggle(false); return; }
+    if (e.key === 'Escape') {
+      if (closeAllDropdowns()) return;
+      if (settingsToggle) settingsToggle(false);
+      if (playlistToggle) playlistToggle(false);
+      return;
+    }
     const tag = (e.target && e.target.tagName) || '';
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -1311,6 +1421,7 @@ function initShortcuts() {
 }
 
 /* ---------------- Satu Hal ---------------- */
+let oneThingTimer = null;
 function initOneThing() {
   const input = $('#oneThingInput'), wrap = $('#oneThingWrap'), done = $('#oneThingDone');
   input.value = S.oneThing.text || '';
@@ -1321,17 +1432,21 @@ function initOneThing() {
     save();
   };
   input.addEventListener('input', () => {
+    if (oneThingTimer) { clearTimeout(oneThingTimer); oneThingTimer = null; }
     wrap.classList.remove('dissolve');
     sync();
   });
   input.addEventListener('change', sync);
   done.addEventListener('click', () => dissolveOneThing());
+  done.classList.toggle('hidden', !input.value.trim());
 }
 function dissolveOneThing() {
   const wrap = $('#oneThingWrap'), input = $('#oneThingInput');
   if (!input.value.trim()) return;
   wrap.classList.add('dissolve');
-  setTimeout(() => {
+  if (oneThingTimer) clearTimeout(oneThingTimer);
+  oneThingTimer = setTimeout(() => {
+    oneThingTimer = null;
     input.value = '';
     $('#oneThingDone').classList.add('hidden');
     S.oneThing.text = ''; save();
@@ -1428,12 +1543,13 @@ function scSet(kind, level) { // level 0..1
    stepped fade on playlist media elements, mute/unmute on YouTube */
 let scMuted = false;
 function fadeMediaEl(el, toZero) {
+  if (el._fadeTimer) { clearInterval(el._fadeTimer); el._fadeTimer = null; }
   const steps = 8;
   let i = 0;
-  const id = setInterval(() => {
+  el._fadeTimer = setInterval(() => {
     i++;
     try { el.volume = toZero ? Math.max(0, 1 - i / steps) : Math.min(1, i / steps); } catch {}
-    if (i >= steps) clearInterval(id);
+    if (i >= steps) { clearInterval(el._fadeTimer); el._fadeTimer = null; }
   }, 50);
 }
 function toggleMute() {
@@ -1479,7 +1595,7 @@ function initSoundscape() {
 }
 
 /* ---------------- playlist: titles only, hidden engines ---------------- */
-const YT_RE = /(?:youtube\.com\/(?:watch\?.*v=|embed\/|shorts\/)|youtu\.be\/)([\w-]{11})/;
+const YT_RE = /(?:youtube\.com\/(?:watch\?.*v=|embed\/|shorts\/|live\/)|youtu\.be\/)([\w-]{11})/;
 /* playlist links: youtube.com/playlist?list=…, watch?v=…&list=…, music.youtube.com/… */
 const YT_LIST_RE = /[?&]list=([\w-]{2,})/;
 
@@ -1675,7 +1791,12 @@ function createYtPlayer() {
         else { ytListMode = false; e.target.loadVideoById(t.ytId); }
       },
       onStateChange: (e) => {
-        if (e.data === YT.PlayerState.PLAYING) { ytPlaying = true; paintNpPlaying(true); }
+        if (e.data === YT.PlayerState.PLAYING) {
+          ytPlaying = true;
+          paintNpPlaying(true);
+          const t = S.playlist[S.currentTrack];
+          if (t) setMediaSession(t, null);
+        }
         else if (e.data === YT.PlayerState.PAUSED) { ytPlaying = false; paintNpPlaying(false); }
         else if (e.data === YT.PlayerState.ENDED) { stepTrack(1); }
       },
@@ -1762,6 +1883,9 @@ function updateNp() {
     cover.hidden = !cv;
   }
   if (coverPh) coverPh.hidden = !!cv;
+  if (t && (t.type === 'youtube' || t.type === 'ytplaylist') && ytPlaying) {
+    setMediaSession(t, null);
+  }
   const { cur, dur } = npTimes();
   setNpTimes(cur, dur);
 }
@@ -1776,12 +1900,25 @@ function playTrack(i) {
 
   if (t.type === 'youtube' || t.type === 'ytplaylist') {
     loadYtApi(() => ytEnsurePlayer(t));
-  } else if (t.type === 'audio') {
-    a.src = t.url;
-    a.play().then(() => setMediaSession(t, a)).catch(() => toast('Audio failed to play.'));
   } else {
-    v.src = t.url;
-    v.play().then(() => setMediaSession(t, v)).catch(() => toast('Video failed to play.'));
+    ytListMode = false;
+    ytPlaying = false;
+    if (ytPlayer && typeof ytPlayer.pauseVideo === 'function') {
+      try { ytPlayer.pauseVideo(); } catch {}
+    }
+    if (t.type === 'audio') {
+      a.src = t.url;
+      a.play().then(() => setMediaSession(t, a)).catch(() => {
+        paintNpPlaying(false);
+        toast('Audio failed to play.');
+      });
+    } else {
+      v.src = t.url;
+      v.play().then(() => setMediaSession(t, v)).catch(() => {
+        paintNpPlaying(false);
+        toast('Video failed to play.');
+      });
+    }
   }
   paintNpPlaying(true);
   renderPlaylist();
@@ -1791,11 +1928,19 @@ function playTrack(i) {
 function setMediaSession(t, el) {
   if (!('mediaSession' in navigator)) return;
   try {
-    navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: 'Llora' });
-    navigator.mediaSession.setActionHandler('play', () => el.play().catch(() => {}));
-    navigator.mediaSession.setActionHandler('pause', () => el.pause());
-    navigator.mediaSession.setActionHandler('previoustrack', () => stepTrack(-1));
-    navigator.mediaSession.setActionHandler('nexttrack', () => stepTrack(1));
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: t.title || 'Untitled',
+      artist: t.artist || 'Llora'
+    });
+    if (el) {
+      navigator.mediaSession.setActionHandler('play', () => el.play().catch(() => {}));
+      navigator.mediaSession.setActionHandler('pause', () => el.pause());
+    } else if (ytPlayer) {
+      navigator.mediaSession.setActionHandler('play', () => { try { ytPlayer.playVideo(); } catch {} });
+      navigator.mediaSession.setActionHandler('pause', () => { try { ytPlayer.pauseVideo(); } catch {} });
+    }
+    navigator.mediaSession.setActionHandler('previoustrack', () => plStep(-1));
+    navigator.mediaSession.setActionHandler('nexttrack', () => plStep(1));
   } catch {}
 }
 
@@ -1846,6 +1991,7 @@ function renderPlaylist() {
   updateNp();
 }
 
+let playlistToggle = null;
 function initPlaylist() {
   $('#plAdd').addEventListener('click', async () => {
     const url = $('#plUrl').value.trim();
@@ -1860,17 +2006,23 @@ function initPlaylist() {
   $('#plPrev').addEventListener('click', () => plStep(-1));
   $('#plVideo').addEventListener('ended', () => stepTrack(1));
   $('#plAudio').addEventListener('ended', () => stepTrack(1));
+  $('#plAudio').addEventListener('play', () => paintNpPlaying(true));
+  $('#plAudio').addEventListener('pause', () => paintNpPlaying(false));
+  $('#plVideo').addEventListener('play', () => paintNpPlaying(true));
+  $('#plVideo').addEventListener('pause', () => paintNpPlaying(false));
   const togglePl = (open) => {
     const panel = $('#playlistPanel');
     const willOpen = open !== undefined ? open : panel.classList.contains('hidden');
     panel.classList.toggle('hidden', !willOpen);
     $('#plFab').setAttribute('aria-expanded', String(willOpen));
   };
+  playlistToggle = togglePl;
   $('#plFab').addEventListener('click', () => togglePl());
   const seek = $('#npSeek');
   if (seek) {
     seek.addEventListener('pointerdown', () => { npSeeking = true; });
     window.addEventListener('pointerup', () => { npSeeking = false; });
+    window.addEventListener('pointercancel', () => { npSeeking = false; });
     seek.addEventListener('input', () => { paintRangeFill(seek); npSeekTo(seek.value / 1000); });
     seek.addEventListener('change', () => { npSeeking = false; updateNp(); });
   }
@@ -1892,6 +2044,7 @@ function initSettings() {
     const willOpen = open !== undefined ? open : panel.classList.contains('hidden');
     panel.classList.toggle('hidden', !willOpen);
     btn.setAttribute('aria-expanded', String(willOpen));
+    if (!willOpen) closeAllDropdowns();
   };
   settingsToggle = toggle;
   btn.addEventListener('click', () => toggle());
@@ -1912,6 +2065,7 @@ function initSettings() {
   }
   initAccordion();
   if (S.bgCustom) $('#customBgUrl').value = S.bgCustom;
+  $('#customBgUrl').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#applyBgUrl').click(); });
   $('#applyBgUrl').addEventListener('click', () => {
     const raw = $('#customBgUrl').value.trim();
     if (!raw) { toast('Paste the video URL first.'); return; }
@@ -1982,7 +2136,7 @@ function initSettings() {
   const csec = $('#chkClockSec');
   if (csec) {
     csec.checked = !!S.clockSeconds;
-    csec.addEventListener('change', () => { S.clockSeconds = csec.checked; save(); render(); });
+    csec.addEventListener('change', () => { S.clockSeconds = csec.checked; save(); render(); if (S.clockPos) applyClockPos(); });
   }
   const snd = $('#chkSound'); snd.checked = S.sound;
   snd.addEventListener('change', () => { S.sound = snd.checked; save(); });
@@ -2191,6 +2345,13 @@ function init() {
   initVisibilitySaver();
   initShortcuts();
   initVibeFromHash();
+  window.addEventListener('hashchange', initVibeFromHash);
+  const resumeAudio = () => {
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    if (SC.ctx && SC.ctx.state === 'suspended') SC.ctx.resume().catch(() => {});
+  };
+  window.addEventListener('pointerdown', resumeAudio, { passive: true });
+  window.addEventListener('keydown', resumeAudio, { passive: true });
 
   if (!S.clockPos) setTimeout(() => toast('Hold & drag the clock anywhere', 4000), 1200);
   else hintShown = false;
