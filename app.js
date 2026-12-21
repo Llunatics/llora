@@ -7,6 +7,7 @@
    - Procedural WebAudio soundscape mixer
    - Photo fallbacks per video preset, background video sound toggle
    - Playlist: titles only, hidden YT / native engines, YouTube playlist import
+   - Offline PWA: sw.js caches the shell + posters, videos stream
    ============================================================ */
 'use strict';
 
@@ -2139,6 +2140,32 @@ function initVibeFromHash() {
   applyVibeSession(v);
 }
 
+/* ---------------- offline (PWA service worker) ----------------
+   sw.js precaches the app shell + background posters; videos keep
+   streaming. Registration is best-effort: file:// and older browsers
+   simply run without it. Updates are checked on load, hourly, and
+   when the tab becomes visible again, so an installed Llora never
+   sits on a stale shell — the new worker activates immediately and
+   the next navigation (network-first) picks up the fresh shell
+   without interrupting a running session. */
+function initOffline() {
+  window.addEventListener('offline', () =>
+    toast('You are offline — timer and soundscape keep working.', 4000));
+  window.addEventListener('online', () => toast('Back online.'));
+  if (!('serviceWorker' in navigator)) return;
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    const check = () => reg.update().catch(() => {});
+    setInterval(check, 60 * 60 * 1000);
+    let lastCheck = Date.now();
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') return;
+      if (Date.now() - lastCheck < 5 * 60 * 1000) return;
+      lastCheck = Date.now();
+      check();
+    });
+  }).catch(() => { /* offline support is a bonus, never a blocker */ });
+}
+
 /* ---------------- boot ---------------- */
 let hintShown = true;
 function init() {
@@ -2191,6 +2218,7 @@ function init() {
   initVisibilitySaver();
   initShortcuts();
   initVibeFromHash();
+  initOffline();
 
   if (!S.clockPos) setTimeout(() => toast('Hold & drag the clock anywhere', 4000), 1200);
   else hintShown = false;

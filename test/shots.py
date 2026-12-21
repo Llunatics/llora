@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Clean screenshots for README: local bg video playing, timer running."""
-import http.server, threading, functools, shutil, os, sys
+import http.server, threading, functools, shutil, os, sys, glob
 from playwright.sync_api import sync_playwright
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -11,7 +11,7 @@ srv = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 
 with sync_playwright() as p:
-    b = p.chromium.launch(executable_path="/home/hatch/.cache/ms-playwright/chromium-1243/chrome-linux64/chrome",
+    b = p.chromium.launch(executable_path=(sorted(glob.glob("/home/hatch/.cache/ms-playwright/chromium-*/chrome-linux64/chrome")) or [None])[-1],
                           args=["--autoplay-policy=no-user-gesture-required"])
     pg = b.new_page(viewport={"width": 1440, "height": 900})
     pg.goto(f"http://127.0.0.1:{PORT}/index.html")

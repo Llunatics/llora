@@ -15,7 +15,11 @@ Handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=ROOT
 srv = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 
-CHROME = "/home/hatch/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome"
+import glob as _glob
+def _chromium():
+    hits = sorted(_glob.glob("/home/hatch/.cache/ms-playwright/chromium-*/chrome-linux64/chrome"))
+    return hits[-1] if hits else None
+CHROME = _chromium()
 
 passed, failed = 0, 0
 def check(name, cond, extra=""):

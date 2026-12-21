@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Real click tests for pomodoro-timer v3.5 (Playwright + headless Chromium)."""
-import http.server, threading, functools, sys, os, re
+import http.server, threading, functools, sys, os, re, glob
 from playwright.sync_api import sync_playwright
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -25,7 +25,7 @@ def check(name, cond, extra=""):
 
 errors = []
 with sync_playwright() as p:
-    b = p.chromium.launch(executable_path="/home/hatch/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome",
+    b = p.chromium.launch(executable_path=(sorted(glob.glob("/home/hatch/.cache/ms-playwright/chromium-*/chrome-linux64/chrome")) or [None])[-1],
                           args=["--autoplay-policy=no-user-gesture-required"])
     pg = b.new_page(viewport={"width": 1440, "height": 900})
     pg.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))

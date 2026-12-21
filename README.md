@@ -51,6 +51,7 @@ Llora is a focus timer that feels like a quiet place, not a productivity tool. A
 
 **PWA & persistence**
 - Installable (`manifest.json`, `display: standalone`) with hand-made icons.
+- **Works offline** (v1.1.0) — a service worker (`sw.js`) precaches the app shell and the five background posters, and runtime-caches clock fonts as you use them, so an installed Llora opens with no signal: timer, clock, and soundscape all run locally. Background videos and playlist media deliberately stay streaming (never cached), so offline you get the poster photo instead of a half-downloaded video. Navigations are network-first and shell assets stale-while-revalidate, with update checks on load, hourly, and on tab focus — a new version activates immediately and never leaves you stuck on a stale shell, without interrupting a running session.
 - One versioned `localStorage` key; daily focus seconds banked per day.
 
 ## Usage
@@ -72,7 +73,7 @@ python3 -m http.server 8000
 
 ## Tech
 
-Vanilla HTML + CSS + JS. WebAudio (ritual + soundscape synthesis), Wake Lock, Notifications, Media Session, YouTube IFrame API (lazy), Pointer Events drag, `localStorage`. Verified with 185 automated Playwright checks — real clicks across all twelve clock styles, drag persistence, playlist flows, soundscape, vibe-link round-trips, and screenshot review.
+Vanilla HTML + CSS + JS. WebAudio (ritual + soundscape synthesis), Wake Lock, Notifications, Media Session, YouTube IFrame API (lazy), Pointer Events drag, `localStorage`, and a service worker for offline use. Verified with 185 automated Playwright checks — real clicks across all twelve clock styles, drag persistence, playlist flows, soundscape, vibe-link round-trips, and screenshot review — plus `test/offline-sw.py`, which loads Llora, waits for the service worker, cuts the network, and confirms the timer still boots and runs offline. See [AUDIT.md](AUDIT.md) for the offline design notes and limits.
 
 ## License
 
