@@ -60,3 +60,38 @@ the procedural soundscape are entirely local. This release adds `sw.js`.
   until its subset font has been fetched once.
 - `file://` opens run without the worker (service workers need http(s) or
   localhost); everything else works as before.
+
+## Audit round — v1.1.1 (2026-12-22)
+
+Independent audit of the v1.1.0 offline worker. Three findings, all in
+`sw.js`, all fixed:
+
+1. **Shell cache poisoning.** The navigation handler cached *any*
+   same-scope `200` response as `./index.html`. Visiting another page
+   on the same host (verified with `README.md`) overwrote the cached
+   shell, so the next offline open would have served that page instead
+   of Llora. Only navigations to the shell itself now refresh the
+   cached index.
+2. **Unbounded same-origin caching.** Every same-origin GET was
+   stale-while-revalidate into the shell cache, including pages and
+   fixtures that are not part of the app. Only the precached shell
+   paths are intercepted now; everything else goes straight to the
+   network.
+3. **Synthetic 504s.** An uncached poster or clock font fetched
+   offline returned a synthetic `504`, producing console errors and a
+   broken-image icon. Missing posters now degrade to a transparent
+   pixel and missing font CSS to empty CSS, so the UI falls back
+   cleanly. Cache writes are also awaited via `event.waitUntil`.
+
+Verification: `test/run-tests.py` 185/185 (was 184/185 — the one
+failure was the synthetic 504), `test/offline-sw.py` 13/13 including
+two new regression checks (README navigation cannot poison the shell;
+uncached poster/font offline return no 504), `test/logic-date.py` 7/7.
+Adversarial state probe: a playlist title and one-thing text carrying
+`<img onerror>` / `<svg onload>` payloads render as inert text
+(`textContent`), no script execution. Phone viewport 390x844 checked:
+no horizontal overflow.
+
+Verdict: v1.1.1 solid. Known limits from v1.1.0 still apply (video and
+playlist media stay streaming; a clock style never opened online falls
+back to a system font offline).

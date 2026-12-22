@@ -51,7 +51,7 @@ Llora is a focus timer that feels like a quiet place, not a productivity tool. A
 
 **PWA & persistence**
 - Installable (`manifest.json`, `display: standalone`) with hand-made icons.
-- **Works offline** (v1.1.0) — a service worker (`sw.js`) precaches the app shell and the five background posters, and runtime-caches clock fonts as you use them, so an installed Llora opens with no signal: timer, clock, and soundscape all run locally. Background videos and playlist media deliberately stay streaming (never cached), so offline you get the poster photo instead of a half-downloaded video. Navigations are network-first and shell assets stale-while-revalidate, with update checks on load, hourly, and on tab focus — a new version activates immediately and never leaves you stuck on a stale shell, without interrupting a running session.
+- **Works offline** (v1.1.1) — a service worker (`sw.js`) precaches the app shell and the five background posters, and runtime-caches clock fonts as you use them, so an installed Llora opens with no signal: timer, clock, and soundscape all run locally. Background videos and playlist media deliberately stay streaming (never cached), so offline you get the poster photo instead of a half-downloaded video. Navigations are network-first and shell assets stale-while-revalidate, with update checks on load, hourly, and on tab focus — a new version activates immediately and never leaves you stuck on a stale shell, without interrupting a running session.
 - One versioned `localStorage` key; daily focus seconds banked per day.
 
 ## Usage

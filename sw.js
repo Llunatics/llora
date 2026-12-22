@@ -1,5 +1,5 @@
 /* ============================================================
-   Llora — offline service worker (v1.1.0)
+   Llora — offline service worker (v1.1.1)
 
    The timer and the procedural soundscape are fully local, so an
    installed Llora should open with no signal at all. This worker
@@ -22,7 +22,7 @@
    ============================================================ */
 'use strict';
 
-const SHELL_VERSION = '1.1.0';
+const SHELL_VERSION = '1.1.1';
 const SHELL_CACHE = `llora-shell-${SHELL_VERSION}`;
 const RUNTIME_CACHE = 'llora-runtime-v1';
 
@@ -36,6 +36,14 @@ const APP_SHELL = [
   './assets/icons/apple-touch-icon.png',
   './assets/icons/icon-512.png',
 ];
+
+/* Only these same-origin paths are shell assets. Anything else on the
+   origin (a README, a test fixture, another page sharing the host)
+   must not be cached as shell or served stale. */
+const SHELL_PATHS = new Set(APP_SHELL.map(u => new URL(u, self.location.href).pathname));
+function isShellPath(url) {
+  return SHELL_PATHS.has(url.pathname);
+}
 
 /* Same posters app.js shows while a background video loads
    (POSTER_BASE + preset id in app.js). Best-effort: a poster that
@@ -87,16 +95,31 @@ function cacheable(response) {
   return response && (response.ok || response.type === 'opaque');
 }
 
-async function staleWhileRevalidate(request, cacheName) {
+async function staleWhileRevalidate(request, cacheName, event) {
   const cache = await caches.open(cacheName);
   const cached = await cache.match(request);
-  const network = fetch(request).then(response => {
-    if (cacheable(response)) cache.put(request, response.clone());
+  const network = fetch(request).then(async response => {
+    if (cacheable(response)) await cache.put(request, response.clone());
     return response;
   }).catch(() => null);
+  if (event) event.waitUntil(network);
   if (cached) return cached;
   const response = await network;
   if (response) return response;
+  /* Offline and never cached: degrade quietly instead of a synthetic
+     504 (console error + broken-image icon). A missing poster becomes
+     a transparent pixel, a missing font stylesheet empty CSS, so the
+     timer UI falls back cleanly. Shell assets keep the honest 504. */
+  const url = new URL(request.url);
+  if (request.destination === 'image' || /\.(?:jpe?g|png|webp|gif|svg)$/i.test(url.pathname)) {
+    return new Response(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>',
+      { headers: { 'Content-Type': 'image/svg+xml' } });
+  }
+  if (request.destination === 'style' || request.destination === 'font' ||
+      url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') {
+    return new Response('', { headers: { 'Content-Type': 'text/css' } });
+  }
   return new Response('', { status: 504, statusText: 'Offline and not cached' });
 }
 
@@ -104,7 +127,12 @@ async function navigation(request) {
   const cache = await caches.open(SHELL_CACHE);
   try {
     const response = await fetch(request);
-    if (response.ok) cache.put('./index.html', response.clone());
+    /* Only a navigation to the shell itself may refresh the cached
+       index. Caching any same-scope 200 here would let a visit to
+       e.g. README.md poison the offline shell. */
+    if (response.ok && isShellPath(new URL(request.url))) {
+      await cache.put('./index.html', response.clone());
+    }
     return response;
   } catch {
     const cached = await cache.match('./index.html') || await cache.match('./');
@@ -139,11 +167,13 @@ self.addEventListener('fetch', event => {
     return;
   }
   if (url.origin === self.location.origin) {
-    event.respondWith(staleWhileRevalidate(request, SHELL_CACHE));
+    if (isShellPath(url)) {
+      event.respondWith(staleWhileRevalidate(request, SHELL_CACHE, event));
+    }
     return;
   }
   if (isCacheableCrossOrigin(url)) {
-    event.respondWith(staleWhileRevalidate(request, RUNTIME_CACHE));
+    event.respondWith(staleWhileRevalidate(request, RUNTIME_CACHE, event));
   }
   /* Anything else: default network handling, untouched. */
 });

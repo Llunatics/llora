@@ -95,6 +95,36 @@ with sync_playwright() as p:
     check("timer counts down offline", 3 <= rem < 6, f"remaining={rem}")
     pg.click("#btnStartPause")
 
+    # audit regression: visiting another same-scope page must not
+    # poison the cached shell index
+    ctx.set_offline(False)
+    pg.goto(f"http://127.0.0.1:{PORT}/README.md")
+    pg.wait_for_timeout(800)
+    head = pg.evaluate("""async () => {
+      for (const name of await caches.keys()) {
+        if (!name.startsWith('llora-shell-')) continue;
+        const cache = await caches.open(name);
+        const r = await cache.match('./index.html');
+        if (r) return (await r.text()).slice(0, 60);
+      }
+      return 'none';
+    }""")
+    check("README navigation does not poison shell cache",
+          head.startswith("<!DOCTYPE html>"), head)
+
+    # audit regression: uncached poster/font offline degrade quietly,
+    # no synthetic 504
+    ctx.set_offline(True)
+    statuses = pg.evaluate("""async () => {
+      const img = await fetch('https://cdn.jsdelivr.net/gh/Llunatics/llora@assets/posters/never-cached.jpg')
+        .then(r => r.status).catch(() => 0);
+      const css = await fetch('https://fonts.googleapis.com/css2?family=NeverCached')
+        .then(r => r.status).catch(() => 0);
+      return [img, css];
+    }""")
+    check("uncached poster/font offline: no 504", statuses == [200, 200],
+          str(statuses))
+
     check("no page errors", not errors, "; ".join(errors))
     b.close()
 
